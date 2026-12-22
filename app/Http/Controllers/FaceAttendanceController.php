@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Attendance;
 use App\Models\FaceProfile;
+use App\Services\TelegramService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -317,6 +318,15 @@ class FaceAttendanceController extends Controller
                 ]);
             });
 
+            // Kirim notifikasi kepada Admin TU
+            // setelah presensi Guru berhasil tersimpan.
+            $this->kirimNotifikasiAdmin(
+                $user,
+                $date,
+                $now,
+                $status
+            );
+
             return $this->responseMessage(
                 'Presensi masuk berhasil. Status: ' . $status,
                 true
@@ -341,6 +351,89 @@ class FaceAttendanceController extends Controller
                 'Terjadi kesalahan saat memproses presensi masuk.',
                 false,
                 500
+            );
+        }
+    }
+
+    /**
+     * Mengirim notifikasi Telegram ketika Guru melakukan presensi masuk.
+     */
+    private function kirimNotifikasiAdmin(
+        $guru,
+        string $date,
+        Carbon $now,
+        string $status
+    ): void {
+        try {
+            $admin = DB::table('users')
+                ->where('role', 'Kepala TU')
+                ->first();
+
+            if (!$admin) {
+                Log::warning('Akun Admin TU tidak ditemukan.');
+                return;
+            }
+
+            $namaGuru = htmlspecialchars(
+                $guru->name,
+                ENT_QUOTES,
+                'UTF-8'
+            );
+
+            $jam = $now->format('H:i:s');
+
+            $pesan = "🔔 <b>NOTIFIKASI PRESENSI GURU</b>\n\n"
+                . "Guru: {$namaGuru}\n"
+                . "Tanggal: {$now->locale('id')->translatedFormat('d F Y')}\n"
+                . "Jam masuk: {$jam} WITA\n"
+                . "Status: {$status}\n\n"
+                . "Presensi berhasil tercatat di sistem.";
+
+            // Jenis notifikasi dibedakan berdasarkan ID Guru.
+            $type = 'admin_teacher_checkin_' . $guru->id;
+
+            // Cegah notifikasi presensi Guru yang sama
+            // tersimpan lebih dari satu kali dalam sehari.
+            $sudahAda = DB::table('teacher_notifications')
+                ->where('user_id', $admin->id)
+                ->where('type', $type)
+                ->whereDate('related_date', $date)
+                ->exists();
+
+            if ($sudahAda) {
+                return;
+            }
+
+            $telegram = app(TelegramService::class);
+
+            // Kirim pesan ke Telegram Admin TU.
+            $terkirim = $telegram->sendAdminMessage($pesan);
+
+            // Simpan notifikasi untuk Admin TU.
+            DB::table('teacher_notifications')->insert([
+                'user_id' => $admin->id,
+                'sender_id' => $guru->id,
+                'type' => $type,
+                'title' => 'Guru Melakukan Presensi',
+                'message' => strip_tags($pesan),
+                'related_date' => $date,
+                'telegram_sent_at' => $terkirim ? $now : null,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+            if (!$terkirim) {
+                Log::error(
+                    'Notifikasi presensi ke Admin TU gagal dikirim.'
+                );
+            }
+
+        } catch (\Throwable $e) {
+            Log::error(
+                'Gagal mengirim notifikasi presensi Admin TU.',
+                [
+                    'error' => $e->getMessage(),
+                ]
             );
         }
     }

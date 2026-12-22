@@ -1,4 +1,3 @@
-
 <?php
 
 return [
@@ -24,16 +23,26 @@ return [
         ],
     ],
 
+    // Konfigurasi Face Recognition Python Flask
     'face' => [
-        'url' => env('FACE_SERVICE_URL', 'http://127.0.0.1:5001'),
+        'url' => env(
+            'FACE_SERVICE_URL',
+            'http://127.0.0.1:5001'
+        ),
     ],
 
+    // Konfigurasi batas waktu keterlambatan presensi
     'attendance' => [
-        'late_after' => env('ATTENDANCE_LATE_AFTER', '07:30'),
+        'late_after' => env(
+            'ATTENDANCE_LATE_AFTER',
+            '07:30'
+        ),
     ],
 
+    // Konfigurasi Telegram Bot Presensi
     'telegram' => [
         'bot_token' => env('TELEGRAM_BOT_TOKEN'),
+        'admin_chat_id' => env('TELEGRAM_ADMIN_CHAT_ID'),
     ],
 
 ];

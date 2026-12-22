@@ -3,73 +3,75 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\Http;
-use Illuminate\Http\Client\ConnectionException;
-use RuntimeException;
+use Illuminate\Support\Facades\Log;
 
 class TelegramService
 {
-    public function sendMessage(string $chatId, string $message): bool
+    /**
+     * Mengirim pesan ke Admin.
+     */
+    public function sendAdminMessage(string $message): bool
     {
+        $chatId = config('services.telegram.admin_chat_id');
+
+        if (!$chatId) {
+            Log::error('Chat ID Admin Telegram belum diatur.');
+            return false;
+        }
+
+        return $this->sendMessage(
+            (string) $chatId,
+            $message
+        );
+    }
+
+    /**
+     * Mengirim pesan ke Chat ID Telegram tertentu.
+     * Digunakan untuk Admin maupun Guru.
+     */
+    public function sendMessage(
+        string|int $chatId,
+        string $message
+    ): bool {
         $token = config('services.telegram.bot_token');
 
-        if (empty($token)) {
-            throw new RuntimeException(
-                'Token Telegram Bot belum dikonfigurasi.'
-            );
-        }
-
-        $chatId = trim($chatId);
-        $message = trim($message);
-
-        if (!preg_match('/^-?\d+$/', $chatId)) {
-            throw new RuntimeException(
-                'Chat ID Telegram tidak valid.'
-            );
-        }
-
-        if ($message === '') {
-            throw new RuntimeException(
-                'Pesan Telegram tidak boleh kosong.'
-            );
-        }
-
-        if (mb_strlen($message) > 4096) {
-            throw new RuntimeException(
-                'Pesan Telegram melebihi batas 4096 karakter.'
-            );
+        if (!$token || !$chatId) {
+            Log::error('Token atau Chat ID Telegram belum diatur.');
+            return false;
         }
 
         try {
-            $response = Http::acceptJson()
-                ->asForm()
-                ->timeout(20)
-                ->post(
-                    "https://api.telegram.org/bot{$token}/sendMessage",
-                    [
-                        'chat_id' => $chatId,
-                        'text' => $message,
-                    ]
-                );
-
-            $result = $response->json();
+            $response = Http::timeout(15)->post(
+                "https://api.telegram.org/bot{$token}/sendMessage",
+                [
+                    'chat_id' => $chatId,
+                    'text' => $message,
+                    'parse_mode' => 'HTML',
+                ]
+            );
 
             if (
                 !$response->successful() ||
-                !($result['ok'] ?? false)
+                $response->json('ok') !== true
             ) {
-                throw new RuntimeException(
-                    $result['description']
-                    ?? 'Telegram gagal mengirim pesan.'
-                );
+                Log::error('Gagal mengirim pesan Telegram.', [
+                    'chat_id' => $chatId,
+                    'status' => $response->status(),
+                    'response' => $response->body(),
+                ]);
+
+                return false;
             }
 
             return true;
-        } catch (ConnectionException $e) {
-            throw new RuntimeException(
-                'Laravel tidak dapat terhubung ke server Telegram.',
-                0,
-                $e
-            );
+
+        } catch (\Throwable $e) {
+            Log::error('Telegram notification error.', [
+                'chat_id' => $chatId,
+                'error' => $e->getMessage(),
+            ]);
+
+            return false;
         }
     }
 }
